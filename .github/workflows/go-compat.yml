@@ -44,6 +44,11 @@ jobs:
         go-version: [stable, oldstable]
     runs-on: ${{ matrix.os }}
     steps:
+      # setup-go のキャッシュは go.mod を参照するため、checkout を先に行う
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
       - name: Install Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -51,10 +56,6 @@ jobs:
           # Without this, setup-go prefers the runner's tool cache and can
           # miss a Go release published before the runner image caught up.
           check-latest: true
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 1
       - name: Run Tests
         shell: bash
         run: "internal/runtests.sh"
