@@ -13,10 +13,11 @@
 # limitations under the License.
 
 name: Wire Tests
-# push は main / develop のみに限定する(PR ブランチで push と pull_request が二重に走るのを防ぐ)
+# push は main のみに限定する(作業ブランチで push と pull_request が二重に走るのを防ぐ)。
+# 作業ブランチは main から切り、PR の pull_request 実行で検証する
 on:
   push:
-    branches: [main, develop]
+    branches: [main]
   pull_request:
   workflow_dispatch:
 

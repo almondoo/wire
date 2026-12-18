@@ -32,6 +32,7 @@ docker compose exec wire-dev gofmt -s -w .
   ```
   一致確認: `docker compose exec wire-dev sh -c './internal/listdeps.sh | diff ./internal/alldeps -'`
 - CI マトリックスは Go 1.26 / 1.27 × Linux / macOS / Windows。go.mod は `go 1.26.0` のため、Go 1.27 以降でしか使えない構文・標準ライブラリ API を使わない。
+- ブランチ運用: develop ブランチは使わない。作業ごとに main からブランチを切り、main への PR で CI を通してマージする(CI の push 実行は main のみ)。
 - ブランチ保護の必須チェックはマトリックス全体をまとめた `tests-ok` ジョブ。マトリックスのジョブ名を変えても必須チェックは影響を受けない。
 
 ## 非自明な注意点
