@@ -26,6 +26,77 @@ import (
 	"golang.org/x/tools/go/types/typeutil"
 )
 
+// missingProviderHint は、型 t のプロバイダが見つからないときに、
+// 集合の中にある近い型から考えられる修正を 1 行で返す。
+// 手がかりがなければ空文字列を返す。
+func missingProviderHint(set *ProviderSet, t types.Type) string {
+	// ポインタと値の取り違え
+	if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+		if !set.For(ptr.Elem()).IsNil() {
+			return fmt.Sprintf("\nhint: %s is provided, but not %s; make the provider return a pointer or the consumer take a value",
+				types.TypeString(ptr.Elem(), nil), types.TypeString(t, nil))
+		}
+	} else if p := types.NewPointer(t); !set.For(p).IsNil() {
+		return fmt.Sprintf("\nhint: %s is provided, but not %s; make the provider return a value or the consumer take a pointer",
+			types.TypeString(p, nil), types.TypeString(t, nil))
+	}
+
+	// インターフェースへの束縛(wire.Bind)の書き忘れ
+	// 空のインターフェースはどの型でも満たすので、手がかりにならない
+	iface, ok := t.Underlying().(*types.Interface)
+	if !ok || iface.Empty() {
+		return ""
+	}
+	var impls []string
+	for _, out := range set.Outputs() {
+		if types.IsInterface(out) || !types.Implements(out, iface) {
+			continue
+		}
+		// t に依存する型を束縛先にすると循環するので、候補から外す
+		if dependsOn(set, out, t, new(typeutil.Map)) {
+			continue
+		}
+		impls = append(impls, types.TypeString(out, nil))
+	}
+	if len(impls) == 0 {
+		return ""
+	}
+	sort.Strings(impls)
+	ts := types.TypeString(t, nil)
+	if len(impls) == 1 {
+		return fmt.Sprintf("\nhint: %s is provided and implements %s; add wire.Bind(new(%s), new(%s))",
+			impls[0], ts, ts, impls[0])
+	}
+	return fmt.Sprintf("\nhint: %s are provided and implement %s; add wire.Bind for one of them",
+		strings.Join(impls, ", "), ts)
+}
+
+// dependsOn は、集合の中で型 from を作るために型 target が必要かどうかを返す。
+// seen は訪問済みの型で、同じ型を二度たどらないために使う。
+func dependsOn(set *ProviderSet, from, target types.Type, seen *typeutil.Map) bool {
+	if types.Identical(from, target) {
+		return true
+	}
+	if seen.At(from) != nil {
+		return false
+	}
+	seen.Set(from, true)
+	pv := set.For(from)
+	switch {
+	case pv.IsNil():
+		return false
+	case pv.IsProvider():
+		for _, arg := range pv.Provider().Args {
+			if dependsOn(set, arg.Type, target, seen) {
+				return true
+			}
+		}
+	case pv.IsField():
+		return dependsOn(set, pv.Field().Parent, target, seen)
+	}
+	return false
+}
+
 type callKind int
 
 const (
@@ -130,7 +201,7 @@ dfs:
 		pv := set.For(curr.t)
 		if pv.IsNil() {
 			if curr.from == nil {
-				ec.add(fmt.Errorf("no provider found for %s, output of injector", types.TypeString(curr.t, nil)))
+				ec.add(fmt.Errorf("no provider found for %s, output of injector%s", types.TypeString(curr.t, nil), missingProviderHint(set, curr.t)))
 				index.Set(curr.t, errAbort)
 				continue
 			}
@@ -139,6 +210,7 @@ dfs:
 			for f := curr.up; f != nil; f = f.up {
 				fmt.Fprintf(sb, "\nneeded by %s in %s", types.TypeString(f.t, nil), set.srcMap.At(f.t).(*providerSetSrc).description(fset, f.t))
 			}
+			sb.WriteString(missingProviderHint(set, curr.t))
 			ec.add(errors.New(sb.String()))
 			index.Set(curr.t, errAbort)
 			continue

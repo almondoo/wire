@@ -1,0 +1,26 @@
+example.com/foo/wire.go:x:y: inject injectServer: no provider found for example.com/foo.Config
+needed by *example.com/foo.Server in provider "provideServer" (example.com/foo/foo.go:x:y)
+hint: *example.com/foo.Config is provided, but not example.com/foo.Config; make the provider return a value or the consumer take a pointer
+
+example.com/foo/wire.go:x:y: inject injectHandlerOneImpl: no provider found for example.com/foo.Store
+needed by *example.com/foo.Handler in provider "provideHandler" (example.com/foo/foo.go:x:y)
+hint: *example.com/foo.PgStore is provided and implements example.com/foo.Store; add wire.Bind(new(example.com/foo.Store), new(*example.com/foo.PgStore))
+
+example.com/foo/wire.go:x:y: inject injectHandlerTwoImpls: no provider found for example.com/foo.Store
+needed by *example.com/foo.Handler in provider "provideHandler" (example.com/foo/foo.go:x:y)
+hint: *example.com/foo.PgStore, example.com/foo.MemStore are provided and implement example.com/foo.Store; add wire.Bind for one of them
+
+example.com/foo/wire.go:x:y: inject injectCache: no provider found for example.com/foo.Store
+needed by *example.com/foo.Cache in provider "provideCache" (example.com/foo/foo.go:x:y)
+needed by *example.com/foo.Audit in provider "provideAudit" (example.com/foo/foo.go:x:y)
+
+example.com/foo/wire.go:x:y: inject injectCacheStruct: no provider found for example.com/foo.Store
+needed by *example.com/foo.Cache in struct provider "Cache" (example.com/foo/foo.go:x:y)
+
+example.com/foo/wire.go:x:y: inject injectCacheWithPg: no provider found for example.com/foo.Store
+needed by *example.com/foo.Cache in provider "provideCache" (example.com/foo/foo.go:x:y)
+needed by *example.com/foo.Audit in provider "provideAudit" (example.com/foo/foo.go:x:y)
+hint: *example.com/foo.PgStore is provided and implements example.com/foo.Store; add wire.Bind(new(example.com/foo.Store), new(*example.com/foo.PgStore))
+
+example.com/foo/wire.go:x:y: inject injectAny: no provider found for interface{}
+needed by string in provider "provideAny" (example.com/foo/foo.go:x:y)
