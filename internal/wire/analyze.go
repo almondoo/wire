@@ -69,6 +69,10 @@ type call struct {
 	// This will only be set if kind == structProvider.
 	fieldNames []string
 
+	// typeArgs は構造体の型引数。
+	// kind == structProvider で、型引数つきの型のときだけ設定される。
+	typeArgs []types.Type
+
 	// ins is the list of types this call receives as arguments.
 	// This will be nil for kind == valueExpr.
 	ins []types.Type
@@ -202,6 +206,7 @@ dfs:
 				args:       args,
 				varargs:    p.Varargs,
 				fieldNames: fieldNames,
+				typeArgs:   p.TypeArgs,
 				ins:        ins,
 				out:        curr.t,
 				hasCleanup: p.HasCleanup,
