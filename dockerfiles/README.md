@@ -27,7 +27,7 @@ wire/
 `docker-compose.yml` は `wire-dev` サービスを1つだけ定義しています。
 
 **特徴:**
-- `golang:1.26-alpine` ベース（`dockerfiles/Dockerfile.dev`）
+- `golang:1.27-alpine` ベース（`dockerfiles/Dockerfile.dev`）
 - 開発ツール（git, make, bash, gcc, musl-dev）を含む
 - ホストのプロジェクトディレクトリを `/workspace` に直接マウント
 - Goモジュール・ビルドキャッシュ用のボリューム（`go-mod-cache` / `go-build-cache`）を使用
@@ -52,10 +52,11 @@ make up
 # シェルに接続
 make shell
 
-# 全テスト実行（CIと同等）
+# 全テスト実行（CIと同等: internal/runtests.sh）
+# go test -race, go vet, gofmt -s, 依存関係リストの一致確認を行う
 make test
 
-# Docker 起動→全テスト実行→停止までを一発実行
+# Docker 起動→CIと同等の全チェック実行→停止までを一発実行
 make test-full
 
 # gofmt + go vet
@@ -80,8 +81,8 @@ docker compose ps
 # シェルに接続
 docker compose exec wire-dev /bin/bash
 
-# テスト実行
-docker compose exec wire-dev go test -mod=readonly -race ./...
+# テスト実行（CIと同等）
+docker compose exec wire-dev ./internal/runtests.sh
 
 # 開発環境を停止・削除
 docker compose down
