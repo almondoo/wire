@@ -35,7 +35,8 @@ test-full: ## Docker 起動→全テスト実行→停止までを一発実行
 
 lint: ## gofmt + go vet
 	docker compose exec wire-dev go vet ./...
-	docker compose exec wire-dev sh -c 'test -z "$$(git ls-files -z --cached --others --exclude-standard "*.go" | xargs -0 -r gofmt -s -l 2>/dev/null)"' || { echo "run: gofmt -s -w ."; exit 1; }
+	@# internal/wire/testdata/ のゴールデンファイルは意図的に空・不正な Go を含むため gofmt 対象から除外する
+	docker compose exec wire-dev sh -c 'test -z "$$(git ls-files -z --cached --others --exclude-standard "*.go" ":(exclude)internal/wire/testdata" | xargs -0 -r gofmt -s -l 2>/dev/null)"' || { echo "run: gofmt -s -w ."; exit 1; }
 
 shell: ## 開発コンテナに入る
 	docker compose exec wire-dev /bin/bash

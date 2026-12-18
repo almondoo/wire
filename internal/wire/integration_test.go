@@ -62,7 +62,7 @@ func writeIntegrationModule(t *testing.T, dir string) {
 	}
 
 	goMod := "module example.com/wiretest\n\n" +
-		"go 1.19\n\n" +
+		"go 1.26.0\n\n" +
 		"require github.com/almondoo/wire v0.0.0-00010101000000-000000000000\n\n" +
 		"replace github.com/almondoo/wire => " + repoRoot + "\n"
 	writeIntegrationFile(t, filepath.Join(dir, "go.mod"), goMod)

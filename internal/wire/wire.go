@@ -714,7 +714,8 @@ func (ig *injectorGen) funcProviderCall(lname string, c *call, injectSig outputS
 func (ig *injectorGen) structProviderCall(lname string, c *call) {
 	ig.p("\t%s", lname)
 	ig.p(" := ")
-	if _, ok := c.out.(*types.Pointer); ok {
+	// type CP = *Conf のようなエイリアスでもポインタとして扱う
+	if _, ok := types.Unalias(c.out).(*types.Pointer); ok {
 		ig.p("&")
 	}
 	ig.p("%s{\n", ig.g.qualifiedID(c.pkg.Name(), c.pkg.Path(), c.name))
@@ -811,8 +812,10 @@ func zeroValue(t types.Type, qf types.Qualifier) string {
 // names is unambiguous, it used; otherwise, the first derived name is
 // disambiguated using disambiguate().
 func typeVariableName(t types.Type, defaultName string, transform func(string) string, collides func(string) bool) string {
+	// 型エイリアス(type Client = *http.Client 等)は実体の型に解決してから判定する
+	t = types.Unalias(t)
 	if p, ok := t.(*types.Pointer); ok {
-		t = p.Elem()
+		t = types.Unalias(p.Elem())
 	}
 	var names []string
 	switch t := t.(type) {
