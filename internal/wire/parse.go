@@ -271,6 +271,11 @@ func Load(ctx context.Context, wd string, env []string, tags string, patterns []
 		scope := pkg.Types.Scope()
 		for _, name := range scope.Names() {
 			obj := scope.Lookup(name)
+			// type PS = wire.ProviderSet のような型エイリアス自身は ProviderSet 型に
+			// 解決されるが、変数ではないので対象外にする
+			if _, isTypeName := obj.(*types.TypeName); isTypeName {
+				continue
+			}
 			if !isProviderSetType(obj.Type()) {
 				continue
 			}
@@ -359,7 +364,13 @@ func load(ctx context.Context, wd string, env []string, tags string, patterns []
 		// TODO(light): Use ParseFile to skip function bodies and comments in indirect packages.
 	}
 	if len(tags) > 0 {
-		cfg.BuildFlags[0] += " " + tags
+		// -tags はカンマ区切り・スペース区切り(従来受け付けていた引用符付きも含む)を受け付け、
+		// wireinject と合わせてカンマ区切りに正規化する
+		tagList := []string{"wireinject"}
+		tagList = append(tagList, strings.FieldsFunc(tags, func(r rune) bool {
+			return r == ',' || r == ' ' || r == '\t' || r == '\'' || r == '"'
+		})...)
+		cfg.BuildFlags[0] = "-tags=" + strings.Join(tagList, ",")
 	}
 	escaped := make([]string, len(patterns))
 	for i := range patterns {
@@ -1143,7 +1154,8 @@ func isWireImport(path string) bool {
 }
 
 func isProviderSetType(t types.Type) bool {
-	n, ok := t.(*types.Named)
+	// type PS = wire.ProviderSet のようなエイリアスも ProviderSet として扱う
+	n, ok := types.Unalias(t).(*types.Named)
 	if !ok {
 		return false
 	}
