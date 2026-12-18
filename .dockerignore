@@ -13,9 +13,6 @@ Dockerfile*
 docs/
 _tutorial/JP_README.md
 
-# テストデータ
-internal/wire/testdata/
-
 # ビルド成果物
 *.exe
 *.exe~

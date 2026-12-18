@@ -24,18 +24,18 @@ down: ## 開発環境を停止・削除
 ##@ テスト
 
 test: ## 全テスト実行（CI と同等）
-	docker compose exec wire-dev go test -mod=readonly -race ./...
+	docker compose exec wire-dev ./internal/runtests.sh
 
 test-full: ## Docker 起動→全テスト実行→停止までを一発実行
 	docker compose up -d --build
-	docker compose exec -T wire-dev go test -mod=readonly -race ./...; \
+	docker compose exec -T wire-dev ./internal/runtests.sh; \
 	status=$$?; \
 	docker compose down; \
 	exit $$status
 
 lint: ## gofmt + go vet
 	docker compose exec wire-dev go vet ./...
-	docker compose exec wire-dev sh -c 'test -z "$$(gofmt -s -l . | grep -v testdata)"' || { echo "run: gofmt -s -w ."; exit 1; }
+	docker compose exec wire-dev sh -c 'test -z "$$(git ls-files -z --cached --others --exclude-standard "*.go" | xargs -0 -r gofmt -s -l 2>/dev/null)"' || { echo "run: gofmt -s -w ."; exit 1; }
 
 shell: ## 開発コンテナに入る
 	docker compose exec wire-dev /bin/bash

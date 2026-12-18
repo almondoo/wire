@@ -44,7 +44,9 @@ run_step "Running go vet"
 go vet ./... || result=1
 
 run_step "Checking gofmt -s"
-UNFORMATTED="$(gofmt -s -l . | grep -v testdata || true)"
+# `gofmt -l .` は gitignore 済みの tmp/ や .claude/worktrees/ まで走査してしまうため、
+# git 管理下(追跡済み + 未追跡かつ非 ignore)の .go ファイルだけを対象にする。
+UNFORMATTED="$(git ls-files -z --cached --others --exclude-standard '*.go' | xargs -0 -r gofmt -s -l 2>/dev/null || true)"
 if [[ -n "$UNFORMATTED" ]]; then
   echo "FAIL: please run 'gofmt -s -w .' and commit the result"
   echo "$UNFORMATTED"
