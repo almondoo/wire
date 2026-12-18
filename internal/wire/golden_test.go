@@ -38,6 +38,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -145,6 +146,10 @@ func goldenDiff(want, got string) string {
 // goldenBuildAndRun は生成済みモジュールをビルドして実行し、標準出力を返す。
 func goldenBuildAndRun(modDir, pkg string) ([]byte, error) {
 	exe := filepath.Join(modDir, "testprog")
+	// Windows では拡張子が無いと exec が実行ファイルとして見つけられない
+	if runtime.GOOS == "windows" {
+		exe += ".exe"
+	}
 	build := exec.Command("go", "build", "-o", exe, pkg)
 	build.Dir = modDir
 	build.Env = append(os.Environ(), "GOPROXY=off", "GOFLAGS=-mod=mod")
