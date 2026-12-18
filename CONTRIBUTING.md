@@ -53,7 +53,7 @@ retain the copyright to your contribution.
 
 *   Follow the normal
     [pull request flow](https://help.github.com/articles/creating-a-pull-request/)
-*   Build your changes using Go 1.19 or later with Go modules enabled. Wire's
+*   Build your changes using Go 1.26 or later with Go modules enabled. Wire's
     continuous integration uses Go modules in order to ensure
     [reproducible builds](https://research.swtch.com/vgo-repro).
 *   Test your changes using `go test ./...`. Please add tests that show the
