@@ -718,7 +718,19 @@ func (ig *injectorGen) structProviderCall(lname string, c *call) {
 	if _, ok := types.Unalias(c.out).(*types.Pointer); ok {
 		ig.p("&")
 	}
-	ig.p("%s{\n", ig.g.qualifiedID(c.pkg.Name(), c.pkg.Path(), c.name))
+	ig.p("%s", ig.g.qualifiedID(c.pkg.Name(), c.pkg.Path(), c.name))
+	if len(c.typeArgs) > 0 {
+		// Box[Name]{...} のように型引数を付けて書き出す
+		ig.p("[")
+		for i, ta := range c.typeArgs {
+			if i > 0 {
+				ig.p(", ")
+			}
+			ig.p("%s", types.TypeString(ta, ig.g.qualifyPkg))
+		}
+		ig.p("]")
+	}
+	ig.p("{\n")
 	for i, a := range c.args {
 		ig.p("\t\t%s: ", c.fieldNames[i])
 		if a < len(ig.paramNames) {

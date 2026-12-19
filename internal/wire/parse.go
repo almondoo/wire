@@ -166,6 +166,10 @@ type Provider struct {
 	// Otherwise it's a function.
 	IsStruct bool
 
+	// TypeArgs は wire.Struct(new(Box[T]), ...) のように型引数つきで
+	// 書かれた構造体プロバイダの型引数。それ以外では nil。
+	TypeArgs []types.Type
+
 	// Out is the set of types this provider produces. It will always
 	// contain at least one type.
 	Out []types.Type
@@ -829,14 +833,36 @@ func processStructProvider(fset *token.FileSet, info *types.Info, call *ast.Call
 			fmt.Errorf(firstArgReqFormat, types.TypeString(structPtr, nil)))
 	}
 
-	stExpr := call.Args[0].(*ast.CallExpr)
-	typeName := qualifiedIdentObject(info, stExpr.Args[0]) // should be either an identifier or selector
+	// 第 1 引数は new(T) の形に限る。&T{} や変数などは型名を取り出せないのでエラーにする
+	stExpr, ok := astutil.Unparen(call.Args[0]).(*ast.CallExpr)
+	if !ok || len(stExpr.Args) != 1 {
+		return nil, notePosition(fset.Position(call.Pos()),
+			fmt.Errorf(firstArgReqFormat, types.TypeString(structPtr, nil)))
+	}
+	// new(Box[T]) のようなジェネリックな型では、型引数を外した部分が型名になる
+	typeExpr := astutil.Unparen(stExpr.Args[0])
+	var typeArgExprs []ast.Expr
+	switch e := typeExpr.(type) {
+	case *ast.IndexExpr:
+		typeExpr, typeArgExprs = e.X, []ast.Expr{e.Index}
+	case *ast.IndexListExpr:
+		typeExpr, typeArgExprs = e.X, e.Indices
+	}
+	// 型名でなければ(変数など)、構造体リテラルとして書き出せない
+	typeName, ok := qualifiedIdentObject(info, typeExpr).(*types.TypeName) // should be either an identifier or selector
+	if !ok {
+		return nil, notePosition(fset.Position(call.Pos()),
+			fmt.Errorf(firstArgReqFormat, types.TypeString(structPtr, nil)))
+	}
 	provider := &Provider{
 		Pkg:      typeName.Pkg(),
 		Name:     typeName.Name(),
 		Pos:      typeName.Pos(),
 		IsStruct: true,
 		Out:      []types.Type{structPtr.Elem(), structPtr},
+	}
+	for _, e := range typeArgExprs {
+		provider.TypeArgs = append(provider.TypeArgs, info.TypeOf(e))
 	}
 	if allFields(call) {
 		for i := 0; i < st.NumFields(); i++ {

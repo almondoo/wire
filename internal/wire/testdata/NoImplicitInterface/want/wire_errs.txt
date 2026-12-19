@@ -1,1 +1,2 @@
 example.com/foo/wire.go:x:y: inject injectFooer: no provider found for example.com/foo.Fooer, output of injector
+hint: example.com/foo.Bar is provided and implements example.com/foo.Fooer; add wire.Bind(new(example.com/foo.Fooer), new(example.com/foo.Bar))
