@@ -327,6 +327,24 @@ var Set = wire.NewSet(
 )
 ```
 
+When Wire can tell what is probably missing, it adds a `hint:` line to this error:
+
+- The interface binding is missing. A provider for a type that implements the interface exists, but there is no `wire.Bind`:
+
+  ```
+  no provider found for example.com/app.Fooer
+  hint: *example.com/app.MyFooer is provided and implements example.com/app.Fooer; add wire.Bind(new(example.com/app.Fooer), new(*example.com/app.MyFooer))
+  ```
+
+- A value and a pointer are mixed up. The provider returns `Foo` but `*Foo` is needed, or the reverse:
+
+  ```
+  no provider found for *example.com/app.Foo
+  hint: example.com/app.Foo is provided, but not *example.com/app.Foo; make the provider return a pointer or the consumer take a value
+  ```
+
+Wire prints no hint when it finds no such candidate.
+
 **Error: "MyFooer does not implement Fooer"**
 
 The concrete type must actually implement the interface:

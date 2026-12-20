@@ -345,6 +345,12 @@ func (g *gen) inject(pos token.Pos, name string, sig *types.Signature, set *Prov
 				g.pkg.Fset.Position(pos),
 				fmt.Errorf("inject %s: provider for %s returns error but injection not allowed to fail", name, ts)))
 		}
+		if err := callAccessibleFrom(c, g.pkg.PkgPath); err != nil {
+			ts := types.TypeString(c.out, nil)
+			ec.add(notePosition(
+				g.pkg.Fset.Position(pos),
+				fmt.Errorf("inject %s: provider for %s can't be used: %v", name, ts, err)))
+		}
 		if c.kind == valueExpr {
 			if err := accessibleFrom(c.valueTypeInfo, c.valueExpr, g.pkg.PkgPath); err != nil {
 				// TODO(light): Display line number of value expression.
@@ -935,6 +941,82 @@ func disambiguate(name string, collides func(string) bool) string {
 			return sbuf
 		}
 	}
+}
+
+// callAccessibleFrom は、呼び出し c を wantPkg の生成コードに書いたとき、
+// 別パッケージの非公開の識別子を参照しないかを調べる。
+// 参照する場合は、コンパイルできないコードになるのでエラーを返す。
+func callAccessibleFrom(c *call, wantPkg string) error {
+	if c.pkg == nil || c.pkg.Path() == wantPkg {
+		// 値の式(valueExpr)は accessibleFrom が別に調べる
+		return nil
+	}
+	switch c.kind {
+	case funcProviderCall, selectorExpr:
+		if !ast.IsExported(c.name) {
+			return fmt.Errorf("uses unexported identifier %s", c.name)
+		}
+	case structProvider:
+		if !ast.IsExported(c.name) {
+			return fmt.Errorf("uses unexported identifier %s", c.name)
+		}
+		for _, f := range c.fieldNames {
+			if !ast.IsExported(f) {
+				return fmt.Errorf("uses unexported field %s", f)
+			}
+		}
+		for _, ta := range c.typeArgs {
+			if name := unexportedTypeName(ta, wantPkg); name != "" {
+				return fmt.Errorf("type argument uses unexported identifier %s", name)
+			}
+		}
+	}
+	return nil
+}
+
+// unexportedTypeName は、型 t の中にあって wantPkg から参照できない
+// 非公開の型名を返す。なければ空文字列を返す。
+func unexportedTypeName(t types.Type, wantPkg string) string {
+	switch t := t.(type) {
+	case *types.Named:
+		return unexportedObjOrArgs(t.Obj(), t.TypeArgs(), wantPkg)
+	case *types.Alias:
+		return unexportedObjOrArgs(t.Obj(), t.TypeArgs(), wantPkg)
+	case *types.Pointer:
+		return unexportedTypeName(t.Elem(), wantPkg)
+	case *types.Slice:
+		return unexportedTypeName(t.Elem(), wantPkg)
+	case *types.Array:
+		return unexportedTypeName(t.Elem(), wantPkg)
+	case *types.Chan:
+		return unexportedTypeName(t.Elem(), wantPkg)
+	case *types.Map:
+		if name := unexportedTypeName(t.Key(), wantPkg); name != "" {
+			return name
+		}
+		return unexportedTypeName(t.Elem(), wantPkg)
+	case *types.Signature:
+		for _, tuple := range []*types.Tuple{t.Params(), t.Results()} {
+			for i := 0; i < tuple.Len(); i++ {
+				if name := unexportedTypeName(tuple.At(i).Type(), wantPkg); name != "" {
+					return name
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func unexportedObjOrArgs(obj *types.TypeName, args *types.TypeList, wantPkg string) string {
+	if pkg := obj.Pkg(); pkg != nil && pkg.Path() != wantPkg && !obj.Exported() {
+		return obj.Name()
+	}
+	for i := 0; i < args.Len(); i++ {
+		if name := unexportedTypeName(args.At(i), wantPkg); name != "" {
+			return name
+		}
+	}
+	return ""
 }
 
 // accessibleFrom reports whether node can be copied to wantPkg without
