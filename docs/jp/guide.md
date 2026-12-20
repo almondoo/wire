@@ -521,6 +521,32 @@ func injectedMessage() string {
 
 `wire.FieldsOf`関数には、好きなだけフィールド名を追加できます。与えられたフィールド型`T`に対して、`FieldsOf`は少なくとも`T`を提供します。構造体の引数が構造体へのポインタである場合、`FieldsOf`は`*T`も提供します。
 
+### ジェネリックなプロバイダ
+
+ジェネリックな関数は、型引数を指定するとプロバイダとして使えます。ジェネリックな構造体も、同じように`wire.Struct`で使えます。
+
+```go
+type Repo[T any] struct {
+    Items []T
+}
+
+func NewRepo[T any](seed []T) *Repo[T] {
+    return &Repo[T]{Items: seed}
+}
+
+type Box[T any] struct {
+    Value T
+}
+
+var Set = wire.NewSet(
+    provideUsers,                    // []User を返す
+    NewRepo[User],                   // *Repo[User] を提供する
+    wire.Struct(new(Box[User]), "*"), // Box[User] と *Box[User] を提供する
+)
+```
+
+Wireは、`NewRepo[User](users)`のように型引数を生成コードに書き出します。型引数を変えれば、インスタンス化ごとに提供する型が異なるため、同じジェネリックな関数を複数回使えます。型引数のない関数(`NewRepo`)はプロバイダにできません。
+
 ### クリーンアップ関数
 
 プロバイダがクリーンアップが必要なリソース(ファイルのクローズなど)を作成する場合、リソースをクリーンアップするためのクロージャを返すことができます。インジェクタはこれを使用して、集約されたクリーンアップ関数を呼び出し元に返すか、インジェクタの実装で後で呼び出されたプロバイダがエラーを返した場合にリソースをクリーンアップします。
