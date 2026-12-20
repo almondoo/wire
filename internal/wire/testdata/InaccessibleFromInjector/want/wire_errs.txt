@@ -1,0 +1,13 @@
+example.com/foo/wire.go:x:y: inject injectNested: provider for *example.com/bar.Box[struct{V example.com/bar.name}] can't be used: type argument uses unexported identifier name
+
+example.com/foo/wire.go:x:y: inject injectField: provider for *example.com/bar.Box[struct{x int}] can't be used: type argument uses unexported field x
+
+example.com/foo/wire.go:x:y: inject injectMethod: provider for *example.com/bar.Box[interface{m()}] can't be used: type argument uses unexported method m
+
+example.com/foo/wire.go:x:y: inject injectRepo: provider for *example.com/bar.Repo[example.com/bar.name] can't be used: type argument uses unexported identifier name
+
+example.com/foo/wire.go:x:y: inject injectAlias: provider for *example.com/foo.localSecret can't be used: uses unexported field n
+
+example.com/foo/wire.go:x:y: inject injectInternalFunc: provider for *example.com/bar.Thing can't be used: uses internal package example.com/bar/internal/hidden
+
+example.com/foo/wire.go:x:y: inject injectInternalValue: value example.com/bar.Level can't be used: uses internal package example.com/bar/internal/hidden

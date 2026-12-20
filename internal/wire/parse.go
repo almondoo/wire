@@ -56,7 +56,7 @@ func (p *providerSetSrc) description(fset *token.FileSet, typ types.Type) string
 		if p.Provider.IsStruct {
 			kind = "struct provider"
 		}
-		return fmt.Sprintf("%s %s(%s)", kind, quoted(p.Provider.Name), fset.Position(p.Provider.Pos))
+		return fmt.Sprintf("%s %s(%s)", kind, quoted(p.Provider.displayName()), fset.Position(p.Provider.Pos))
 	case p.Binding != nil:
 		return fmt.Sprintf("wire.Bind (%s)", fset.Position(p.Binding.Pos))
 	case p.Value != nil:
@@ -166,8 +166,10 @@ type Provider struct {
 	// Otherwise it's a function.
 	IsStruct bool
 
-	// TypeArgs は wire.Struct(new(Box[T]), ...) のように型引数つきで
-	// 書かれた構造体プロバイダの型引数。それ以外では nil。
+	// TypeArgs は、型引数つきで書かれたプロバイダの型引数。
+	// wire.Struct(new(Box[T]), ...) の構造体プロバイダと、
+	// NewRepo[T] のようなジェネリックな関数プロバイダで設定される。
+	// それ以外では nil。
 	TypeArgs []types.Type
 
 	// Out is the set of types this provider produces. It will always
@@ -181,6 +183,19 @@ type Provider struct {
 	// HasErr reports whether the provider function can return an error.
 	// (Always false for structs.)
 	HasErr bool
+}
+
+// displayName は、エラーメッセージに出すプロバイダの名前を返す。
+// 型引数があれば NewRepo[int] のように付けて、同じ関数の別のインスタンスと区別できるようにする。
+func (p *Provider) displayName() string {
+	if len(p.TypeArgs) == 0 {
+		return p.Name
+	}
+	args := make([]string, len(p.TypeArgs))
+	for i, ta := range p.TypeArgs {
+		args[i] = types.TypeString(ta, nil)
+	}
+	return p.Name + "[" + strings.Join(args, ", ") + "]"
 }
 
 // ProviderInput describes an incoming edge in the provider graph.
@@ -545,6 +560,13 @@ func (oc *objectCache) processExpr(info *types.Info, pkgPath string, expr ast.Ex
 			return notePosition(exprPos, err)
 		})
 	}
+	// NewRepo[User] のように、型引数を付けたジェネリックな関数
+	if fnExpr, ok := instantiatedFuncExpr(expr); ok {
+		if fn, ok := qualifiedIdentObject(info, fnExpr).(*types.Func); ok {
+			p, errs := processGenericFuncProvider(oc.fset, info, fn, fnExpr)
+			return p, notePositionAll(exprPos, errs)
+		}
+	}
 	if call, ok := expr.(*ast.CallExpr); ok {
 		fnObj := qualifiedIdentObject(info, call.Fun)
 		if fnObj == nil {
@@ -687,9 +709,52 @@ func qualifiedIdentObject(info *types.Info, expr ast.Expr) types.Object {
 	}
 }
 
+// instantiatedFuncExpr は、F[T] や pkg.F[T1, T2] の形の式から、
+// 型引数を外した部分(F や pkg.F)を取り出す。
+func instantiatedFuncExpr(expr ast.Expr) (ast.Expr, bool) {
+	switch e := expr.(type) {
+	case *ast.IndexExpr:
+		return astutil.Unparen(e.X), true
+	case *ast.IndexListExpr:
+		return astutil.Unparen(e.X), true
+	}
+	return nil, false
+}
+
+// processGenericFuncProvider は、型引数を付けたジェネリックな関数からプロバイダを作る。
+// fnExpr は型引数を外した関数の式(識別子か、パッケージ修飾つきの識別子)。
+func processGenericFuncProvider(fset *token.FileSet, info *types.Info, fn *types.Func, fnExpr ast.Expr) (*Provider, []error) {
+	// 型検査の結果から、型引数を当てはめたあとのシグネチャを得る
+	ident, _ := fnExpr.(*ast.Ident)
+	if sel, ok := fnExpr.(*ast.SelectorExpr); ok {
+		ident = sel.Sel
+	}
+	inst, ok := info.Instances[ident]
+	if !ok {
+		return nil, []error{errors.New("unknown pattern")}
+	}
+	sig, ok := inst.Type.(*types.Signature)
+	if !ok {
+		return nil, []error{errors.New("unknown pattern")}
+	}
+	provider, errs := newFuncProvider(fset, fn, sig)
+	if len(errs) > 0 {
+		return nil, errs
+	}
+	for i := 0; i < inst.TypeArgs.Len(); i++ {
+		provider.TypeArgs = append(provider.TypeArgs, inst.TypeArgs.At(i))
+	}
+	return provider, nil
+}
+
 // processFuncProvider creates a provider for a function declaration.
 func processFuncProvider(fset *token.FileSet, fn *types.Func) (*Provider, []error) {
-	sig := fn.Type().(*types.Signature)
+	return newFuncProvider(fset, fn, fn.Type().(*types.Signature))
+}
+
+// newFuncProvider は、関数 fn とそのシグネチャ sig からプロバイダを作る。
+// ジェネリックな関数では、sig は型引数を当てはめたあとのシグネチャになる。
+func newFuncProvider(fset *token.FileSet, fn *types.Func, sig *types.Signature) (*Provider, []error) {
 	fpos := fn.Pos()
 	providerSig, err := funcOutput(sig)
 	if err != nil {
