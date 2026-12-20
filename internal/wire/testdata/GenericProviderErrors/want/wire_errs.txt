@@ -1,0 +1,9 @@
+example.com/foo/wire.go:x:y: inject injectUnused: unused provider "main.provideStrings"
+
+example.com/foo/wire.go:x:y: inject injectUnused: unused provider "main.NewRepo[string]"
+
+example.com/foo/wire.go:x:y: multiple bindings for *example.com/foo.Svc
+current:
+<- provider "NewSvc[string]" (example.com/foo/foo.go:x:y)
+previous:
+<- provider "NewSvc[int]" (example.com/foo/foo.go:x:y)

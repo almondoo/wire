@@ -571,6 +571,36 @@ You can add as many field names to a `wire.FieldsOf` function as you like.
 For a given field type `T`, `FieldsOf` provides at least `T`; if the struct
 argument is a pointer to a struct, then `FieldsOf` also provides `*T`.
 
+### Generic Providers
+
+A generic function can be a provider when you give its type arguments. A
+generic struct can be used with `wire.Struct` in the same way.
+
+```go
+type Repo[T any] struct {
+    Items []T
+}
+
+func NewRepo[T any](seed []T) *Repo[T] {
+    return &Repo[T]{Items: seed}
+}
+
+type Box[T any] struct {
+    Value T
+}
+
+var Set = wire.NewSet(
+    provideUsers,                    // returns []User
+    NewRepo[User],                   // provides *Repo[User]
+    wire.Struct(new(Box[User]), "*"), // provides Box[User] and *Box[User]
+)
+```
+
+Wire writes the type arguments into the generated code, for example
+`NewRepo[User](users)`. You can use the same generic function more than once
+with different type arguments, because each instantiation provides a different
+type. A function without type arguments (`NewRepo`) cannot be a provider.
+
 ### Cleanup functions
 
 If a provider creates a value that needs to be cleaned up (e.g. closing a file),

@@ -687,7 +687,10 @@ func (ig *injectorGen) funcProviderCall(lname string, c *call, injectSig outputS
 		ig.p(", %s", ig.errVar)
 	}
 	ig.p(" := ")
-	ig.p("%s(", ig.g.qualifiedID(c.pkg.Name(), c.pkg.Path(), c.name))
+	ig.p("%s", ig.g.qualifiedID(c.pkg.Name(), c.pkg.Path(), c.name))
+	// NewRepo[User](...) のように型引数を付けて書き出す
+	ig.typeArgs(c)
+	ig.p("(")
 	for i, a := range c.args {
 		if i > 0 {
 			ig.p(", ")
@@ -717,6 +720,21 @@ func (ig *injectorGen) funcProviderCall(lname string, c *call, injectSig outputS
 	}
 }
 
+// typeArgs は、呼び出し c に型引数があれば [A, B] の形で書き出す。
+func (ig *injectorGen) typeArgs(c *call) {
+	if len(c.typeArgs) == 0 {
+		return
+	}
+	ig.p("[")
+	for i, ta := range c.typeArgs {
+		if i > 0 {
+			ig.p(", ")
+		}
+		ig.p("%s", types.TypeString(ta, ig.g.qualifyPkg))
+	}
+	ig.p("]")
+}
+
 func (ig *injectorGen) structProviderCall(lname string, c *call) {
 	ig.p("\t%s", lname)
 	ig.p(" := ")
@@ -725,17 +743,8 @@ func (ig *injectorGen) structProviderCall(lname string, c *call) {
 		ig.p("&")
 	}
 	ig.p("%s", ig.g.qualifiedID(c.pkg.Name(), c.pkg.Path(), c.name))
-	if len(c.typeArgs) > 0 {
-		// Box[Name]{...} のように型引数を付けて書き出す
-		ig.p("[")
-		for i, ta := range c.typeArgs {
-			if i > 0 {
-				ig.p(", ")
-			}
-			ig.p("%s", types.TypeString(ta, ig.g.qualifyPkg))
-		}
-		ig.p("]")
-	}
+	// Box[Name]{...} のように型引数を付けて書き出す
+	ig.typeArgs(c)
 	ig.p("{\n")
 	for i, a := range c.args {
 		ig.p("\t\t%s: ", c.fieldNames[i])
@@ -944,79 +953,165 @@ func disambiguate(name string, collides func(string) bool) string {
 }
 
 // callAccessibleFrom は、呼び出し c を wantPkg の生成コードに書いたとき、
-// 別パッケージの非公開の識別子を参照しないかを調べる。
-// 参照する場合は、コンパイルできないコードになるのでエラーを返す。
+// wantPkg から参照できないものを使わないかを調べる。
+// 参照できないものは、別パッケージの非公開の識別子と、
+// import できない internal パッケージ。
+// 使う場合は、コンパイルできないコードになるのでエラーを返す。
 func callAccessibleFrom(c *call, wantPkg string) error {
-	if c.pkg == nil || c.pkg.Path() == wantPkg {
-		// 値の式(valueExpr)は accessibleFrom が別に調べる
+	if c.kind == valueExpr {
+		// 値の式は accessibleFrom が別に調べる
 		return nil
 	}
-	switch c.kind {
-	case funcProviderCall, selectorExpr:
+	if c.pkg != nil && c.pkg.Path() != wantPkg {
 		if !ast.IsExported(c.name) {
 			return fmt.Errorf("uses unexported identifier %s", c.name)
 		}
-	case structProvider:
-		if !ast.IsExported(c.name) {
-			return fmt.Errorf("uses unexported identifier %s", c.name)
+		// フィールドの取り出し(selectorExpr)は cfg.Port の形で書き出すだけで、
+		// フィールドを宣言したパッケージを import しないので、ここでは調べない
+		if c.kind != selectorExpr && !internalVisible(c.pkg.Path(), wantPkg) {
+			return fmt.Errorf("uses internal package %s", c.pkg.Path())
 		}
-		for _, f := range c.fieldNames {
-			if !ast.IsExported(f) {
-				return fmt.Errorf("uses unexported field %s", f)
-			}
+	}
+	if c.kind == structProvider {
+		if err := structFieldsAccessibleFrom(c, wantPkg); err != nil {
+			return err
 		}
-		for _, ta := range c.typeArgs {
-			if name := unexportedTypeName(ta, wantPkg); name != "" {
-				return fmt.Errorf("type argument uses unexported identifier %s", name)
+	}
+	for _, ta := range c.typeArgs {
+		if err := typeAccessibleFrom(ta, wantPkg); err != nil {
+			return fmt.Errorf("type argument %v", err)
+		}
+	}
+	return nil
+}
+
+// structFieldsAccessibleFrom は、構造体プロバイダ c が値を入れるフィールドを
+// wantPkg から参照できるかを調べる。フィールドを宣言したパッケージで判定するので、
+// wantPkg 側の型エイリアス経由で別パッケージの構造体を使う場合も検出できる。
+func structFieldsAccessibleFrom(c *call, wantPkg string) error {
+	t := types.Unalias(c.out)
+	if p, ok := t.(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	st, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return nil
+	}
+	for _, name := range c.fieldNames {
+		for i := 0; i < st.NumFields(); i++ {
+			if f := st.Field(i); f.Name() == name && !memberAccessibleFrom(f, wantPkg) {
+				return fmt.Errorf("uses unexported field %s", name)
 			}
 		}
 	}
 	return nil
 }
 
-// unexportedTypeName は、型 t の中にあって wantPkg から参照できない
-// 非公開の型名を返す。なければ空文字列を返す。
-func unexportedTypeName(t types.Type, wantPkg string) string {
+// memberAccessibleFrom は、フィールドやメソッド obj を wantPkg から名前で参照できるかを返す。
+func memberAccessibleFrom(obj types.Object, wantPkg string) bool {
+	return obj.Exported() || obj.Pkg() == nil || obj.Pkg().Path() == wantPkg
+}
+
+// typeAccessibleFrom は、型 t を wantPkg のコードに書けるかを調べる。
+// 別パッケージの非公開の型・フィールド・メソッドや、
+// import できない internal パッケージの型を含む場合はエラーを返す。
+func typeAccessibleFrom(t types.Type, wantPkg string) error {
 	switch t := t.(type) {
 	case *types.Named:
-		return unexportedObjOrArgs(t.Obj(), t.TypeArgs(), wantPkg)
+		return typeNameAccessibleFrom(t.Obj(), t.TypeArgs(), wantPkg)
 	case *types.Alias:
-		return unexportedObjOrArgs(t.Obj(), t.TypeArgs(), wantPkg)
+		return typeNameAccessibleFrom(t.Obj(), t.TypeArgs(), wantPkg)
 	case *types.Pointer:
-		return unexportedTypeName(t.Elem(), wantPkg)
+		return typeAccessibleFrom(t.Elem(), wantPkg)
 	case *types.Slice:
-		return unexportedTypeName(t.Elem(), wantPkg)
+		return typeAccessibleFrom(t.Elem(), wantPkg)
 	case *types.Array:
-		return unexportedTypeName(t.Elem(), wantPkg)
+		return typeAccessibleFrom(t.Elem(), wantPkg)
 	case *types.Chan:
-		return unexportedTypeName(t.Elem(), wantPkg)
+		return typeAccessibleFrom(t.Elem(), wantPkg)
 	case *types.Map:
-		if name := unexportedTypeName(t.Key(), wantPkg); name != "" {
-			return name
+		if err := typeAccessibleFrom(t.Key(), wantPkg); err != nil {
+			return err
 		}
-		return unexportedTypeName(t.Elem(), wantPkg)
+		return typeAccessibleFrom(t.Elem(), wantPkg)
 	case *types.Signature:
 		for _, tuple := range []*types.Tuple{t.Params(), t.Results()} {
 			for i := 0; i < tuple.Len(); i++ {
-				if name := unexportedTypeName(tuple.At(i).Type(), wantPkg); name != "" {
-					return name
+				if err := typeAccessibleFrom(tuple.At(i).Type(), wantPkg); err != nil {
+					return err
 				}
 			}
 		}
-	}
-	return ""
-}
-
-func unexportedObjOrArgs(obj *types.TypeName, args *types.TypeList, wantPkg string) string {
-	if pkg := obj.Pkg(); pkg != nil && pkg.Path() != wantPkg && !obj.Exported() {
-		return obj.Name()
-	}
-	for i := 0; i < args.Len(); i++ {
-		if name := unexportedTypeName(args.At(i), wantPkg); name != "" {
-			return name
+	case *types.Struct:
+		// 無名の構造体。非公開のフィールドは、宣言したパッケージの外では同じ型として書けない
+		for i := 0; i < t.NumFields(); i++ {
+			f := t.Field(i)
+			if !memberAccessibleFrom(f, wantPkg) {
+				return fmt.Errorf("uses unexported field %s", f.Name())
+			}
+			if err := typeAccessibleFrom(f.Type(), wantPkg); err != nil {
+				return err
+			}
+		}
+	case *types.Interface:
+		// 無名のインターフェース。非公開のメソッドも同じ理由で書けない
+		for i := 0; i < t.NumExplicitMethods(); i++ {
+			m := t.ExplicitMethod(i)
+			if !memberAccessibleFrom(m, wantPkg) {
+				return fmt.Errorf("uses unexported method %s", m.Name())
+			}
+			if err := typeAccessibleFrom(m.Type(), wantPkg); err != nil {
+				return err
+			}
+		}
+		for i := 0; i < t.NumEmbeddeds(); i++ {
+			if err := typeAccessibleFrom(t.EmbeddedType(i), wantPkg); err != nil {
+				return err
+			}
 		}
 	}
-	return ""
+	return nil
+}
+
+func typeNameAccessibleFrom(obj *types.TypeName, args *types.TypeList, wantPkg string) error {
+	if pkg := obj.Pkg(); pkg != nil && pkg.Path() != wantPkg {
+		if !obj.Exported() {
+			return fmt.Errorf("uses unexported identifier %s", obj.Name())
+		}
+		if !internalVisible(pkg.Path(), wantPkg) {
+			return fmt.Errorf("uses internal package %s", pkg.Path())
+		}
+	}
+	for i := 0; i < args.Len(); i++ {
+		if err := typeAccessibleFrom(args.At(i), wantPkg); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// internalVisible は、パッケージ pkgPath を fromPkg から import できるかを返す。
+// Go の規則では、パスに internal という要素を含むパッケージは、
+// その internal の親ディレクトリ以下にあるパッケージからしか import できない。
+func internalVisible(pkgPath, fromPkg string) bool {
+	if fromPkg == "command-line-arguments" {
+		// wire gen ./wire.go のようにファイルを指定した場合は、パッケージのパスが分からない。
+		// go コマンドはディレクトリで判定するので、ここでは判定しない
+		return true
+	}
+	elems := strings.Split(pkgPath, "/")
+	for i := len(elems) - 1; i >= 0; i-- {
+		if elems[i] != "internal" {
+			continue
+		}
+		parent := strings.Join(elems[:i], "/")
+		if parent == "" {
+			// 標準ライブラリの internal。ここでは判定しない
+			return true
+		}
+		return fromPkg == parent || strings.HasPrefix(fromPkg, parent+"/")
+	}
+	return true
 }
 
 // accessibleFrom reports whether node can be copied to wantPkg without
@@ -1032,11 +1127,21 @@ func accessibleFrom(info *types.Info, node ast.Node, wantPkg string) error {
 			return true
 		}
 		obj := info.ObjectOf(ident)
-		if _, ok := obj.(*types.PkgName); ok {
+		if pkgName, ok := obj.(*types.PkgName); ok {
 			// Local package names are fine, since we can just reimport them.
+			// ただし internal パッケージは、参照できる場所からしか import できない
+			if path := pkgName.Imported().Path(); !internalVisible(path, wantPkg) {
+				unexportError = fmt.Errorf("uses internal package %s", path)
+				return false
+			}
 			return true
 		}
 		if pkg := obj.Pkg(); pkg != nil {
+			// パッケージ直下の識別子は、生成コードでそのパッケージを import して参照する
+			if obj.Parent() == pkg.Scope() && pkg.Path() != wantPkg && !internalVisible(pkg.Path(), wantPkg) {
+				unexportError = fmt.Errorf("uses internal package %s", pkg.Path())
+				return false
+			}
 			if !ast.IsExported(ident.Name) && pkg.Path() != wantPkg {
 				unexportError = fmt.Errorf("uses unexported identifier %s", obj.Name())
 				return false
