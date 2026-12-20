@@ -300,6 +300,24 @@ var Set = wire.NewSet(
 )
 ```
 
+不足しているものを推測できる場合、Wireはこのエラーに`hint:`の行を付けます:
+
+- インターフェースのバインディングがない場合。インターフェースを実装する型のプロバイダはあるが、`wire.Bind`がありません:
+
+  ```
+  no provider found for example.com/app.Fooer
+  hint: *example.com/app.MyFooer is provided and implements example.com/app.Fooer; add wire.Bind(new(example.com/app.Fooer), new(*example.com/app.MyFooer))
+  ```
+
+- 値とポインタを取り違えている場合。プロバイダは`Foo`を返すが`*Foo`が必要、またはその逆です:
+
+  ```
+  no provider found for *example.com/app.Foo
+  hint: example.com/app.Foo is provided, but not *example.com/app.Foo; make the provider return a pointer or the consumer take a value
+  ```
+
+該当する候補が見つからない場合、hintは表示されません。
+
 **エラー: "MyFooer does not implement Fooer"**
 
 具象型は実際にインターフェースを実装している必要があります:
