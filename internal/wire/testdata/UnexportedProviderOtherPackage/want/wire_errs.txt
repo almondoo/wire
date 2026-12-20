@@ -1,0 +1,9 @@
+example.com/foo/wire.go:x:y: inject injectFromFunc: provider for *example.com/bar.FromFunc can't be used: uses unexported identifier provideFromFunc
+
+example.com/foo/wire.go:x:y: inject injectHolder: provider for *example.com/bar.lowbox can't be used: uses unexported identifier lowbox
+
+example.com/foo/wire.go:x:y: inject injectArgHolder: provider for *example.com/bar.Box[example.com/bar.name] can't be used: type argument uses unexported identifier name
+
+example.com/foo/wire.go:x:y: inject injectHidden: provider for *example.com/bar.Hidden can't be used: uses unexported field secret
+
+example.com/foo/wire.go:x:y: inject injectField: provider for example.com/bar.Name can't be used: uses unexported identifier secret
